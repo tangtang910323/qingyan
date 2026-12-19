@@ -1,0 +1,832 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="轻颜修图">
+<meta name="theme-color" content="#0f0f14">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" type="image/png" sizes="192x192" href="icon-192.png">
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', function () {
+    navigator.serviceWorker.register('sw.js').catch(function () {});
+  });
+}
+</script>
+<title>轻颜修图</title>
+<style>
+:root{
+  --bg:#0f0f14;--panel:#16161e;--card:#1e1e2a;--card2:#26263a;
+  --line:rgba(255,255,255,.06);--txt:#f2f2f7;--txt2:#9898a6;
+  --p1:#ff6b9d;--p2:#c86dd7;--a1:#5ee0c0;--warn:#ffcc4d;
+  --r:16px;--safe:env(safe-area-inset-bottom,0px);
+}
+*{margin:0;padding:0;box-sizing:border-box;-webkit-tap-highlight-color:transparent}
+html,body{height:100%;overflow:hidden}
+body{
+  background:var(--bg);color:var(--txt);
+  font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','PingFang SC','Microsoft YaHei',sans-serif;
+  user-select:none;-webkit-user-select:none;touch-action:manipulation;
+}
+.app{display:flex;flex-direction:column;height:100dvh;max-width:520px;margin:0 auto;position:relative}
+
+/* ── 顶栏 ── */
+.top{display:flex;align-items:center;justify-content:space-between;padding:14px 16px 10px;padding-top:calc(14px + env(safe-area-inset-top,0px));background:linear-gradient(180deg,rgba(15,15,20,.95),rgba(15,15,20,.7));backdrop-filter:blur(12px);z-index:20;flex-shrink:0}
+.top h1{font-size:17px;font-weight:700;background:linear-gradient(90deg,var(--p1),var(--p2));-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+.tbtn{width:36px;height:36px;border-radius:10px;background:var(--card);border:1px solid var(--line);color:var(--txt);font-size:16px;display:flex;align-items:center;justify-content:center;cursor:pointer;transition:.15s}
+.tbtn:active{transform:scale(.9);background:var(--card2)}
+.tbtn.done{background:linear-gradient(135deg,var(--p1),var(--p2));border:none;font-weight:700;font-size:13px;width:auto;padding:0 16px;border-radius:20px}
+
+/* ── 画布 ── */
+.stage{flex:1;display:flex;align-items:center;justify-content:center;overflow:hidden;position:relative;padding:8px;min-height:0}
+.stage-inner{position:relative;max-width:100%;max-height:100%;display:flex;align-items:center;justify-content:center}
+#cv{display:block;max-width:100%;max-height:100%;object-fit:contain;border-radius:8px;box-shadow:0 8px 32px rgba(0,0,0,.5)}
+.placeholder{text-align:center;color:var(--txt2);padding:40px}
+.placeholder .icon{font-size:64px;margin-bottom:16px}
+.placeholder p{font-size:14px;line-height:1.6}
+.loading{position:absolute;inset:0;display:none;align-items:center;justify-content:center;background:rgba(15,15,20,.7);backdrop-filter:blur(4px);z-index:15;flex-direction:column;gap:12px}
+.loading.show{display:flex}
+.spinner{width:36px;height:36px;border:3px solid var(--line);border-top-color:var(--p1);border-radius:50%;animation:spin .8s linear infinite}
+@keyframes spin{to{transform:rotate(360deg)}}
+.loading span{font-size:13px;color:var(--txt2)}
+
+/* ── 裁剪 ── */
+.crop-layer{position:absolute;inset:0;z-index:12;display:none}
+.crop-layer.show{display:block}
+.crop-mask{position:absolute;inset:0;background:rgba(0,0,0,.55)}
+.crop-box{position:absolute;border:2px solid #fff;box-shadow:0 0 0 9999px rgba(0,0,0,.5);cursor:move}
+.crop-grid{position:absolute;inset:0;pointer-events:none}
+.crop-grid div{position:absolute;background:rgba(255,255,255,.25)}
+.crop-grid .v1{left:33.3%;top:0;bottom:0;width:1px}
+.crop-grid .v2{left:66.6%;top:0;bottom:0;width:1px}
+.crop-grid .h1{top:33.3%;left:0;right:0;height:1px}
+.crop-grid .h2{top:66.6%;left:0;right:0;height:1px}
+.ch{position:absolute;width:24px;height:24px;border:2px solid #fff;border-radius:50%;background:rgba(255,255,255,.2);z-index:2}
+.ch.tl{top:-12px;left:-12px;cursor:nw-resize}.ch.tr{top:-12px;right:-12px;cursor:ne-resize}
+.ch.bl{bottom:-12px;left:-12px;cursor:sw-resize}.ch.br{bottom:-12px;right:-12px;cursor:se-resize}
+
+/* ── 面板 ── */
+.panel{background:var(--panel);border-top:1px solid var(--line);flex-shrink:0;padding-bottom:var(--safe)}
+.tabs{display:flex;border-bottom:1px solid var(--line);overflow-x:auto;scrollbar-width:none}
+.tabs::-webkit-scrollbar{display:none}
+.tab{flex:1;min-width:56px;padding:12px 8px 10px;text-align:center;font-size:12px;color:var(--txt2);cursor:pointer;border-bottom:2px solid transparent;transition:.2s;white-space:nowrap}
+.tab.active{color:var(--p1);border-bottom-color:var(--p1);font-weight:600}
+.tab .ti{font-size:18px;display:block;margin-bottom:2px}
+.tab-content{display:none;padding:14px 16px;max-height:240px;overflow-y:auto}
+.tab-content.active{display:block}
+
+/* 快动作按钮（美颜等） */
+.action-row{display:flex;gap:10px;margin-bottom:12px}
+.action-btn{flex:1;padding:12px;border-radius:12px;background:var(--card);border:1px solid var(--line);color:var(--txt);font-size:13px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:6px;transition:.15s}
+.action-btn:active{transform:scale(.96)}
+.action-btn.primary{background:linear-gradient(135deg,var(--p1),var(--p2));border:none;color:#fff}
+.action-btn .ai{font-size:18px}
+
+/* 滤镜 */
+.filters{display:grid;grid-template-columns:repeat(4,1fr);gap:8px}
+.fitem{border-radius:10px;overflow:hidden;cursor:pointer;border:2px solid transparent;transition:.15s;background:var(--card)}
+.fitem:active{transform:scale(.95)}
+.fitem.on{border-color:var(--p1)}
+.fprev{width:100%;aspect-ratio:1;position:relative;overflow:hidden;background:#222}
+.fprev canvas{width:100%;height:100%;object-fit:cover;display:block}
+.fname{text-align:center;font-size:10px;padding:5px 2px;color:var(--txt2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.fitem.on .fname{color:var(--p1)}
+/* 滤镜分类栏 */
+.fcat-bar{display:flex;gap:6px;overflow-x:auto;scrollbar-width:none;margin-bottom:10px;padding-bottom:2px}
+.fcat-bar::-webkit-scrollbar{display:none}
+.fcat{padding:6px 14px;border-radius:16px;font-size:12px;color:var(--txt2);background:var(--card);border:1px solid var(--line);white-space:nowrap;cursor:pointer;transition:.15s;flex-shrink:0}
+.fcat:active{transform:scale(.94)}
+.fcat.on{background:linear-gradient(135deg,var(--p1),var(--p2));color:#fff;border-color:transparent;font-weight:600}
+/* 滤镜强度 */
+.fstrength{margin-top:12px;padding-top:12px;border-top:1px solid var(--line)}
+.fs-head{display:flex;justify-content:space-between;font-size:12px;color:var(--txt2);margin-bottom:8px}
+.fs-head span:first-child{color:var(--txt);font-weight:600}
+.fstrength input[type=range]{width:100%}
+
+/* 滑块 */
+.adj-item{margin-bottom:14px}
+.adj-head{display:flex;justify-content:space-between;margin-bottom:6px;font-size:12px;color:var(--txt2)}
+.adj-head .val{color:var(--txt);font-weight:600;font-size:11px}
+input[type=range]{-webkit-appearance:none;width:100%;height:4px;border-radius:2px;background:var(--card2);outline:none}
+input[type=range]::-webkit-slider-thumb{-webkit-appearance:none;width:20px;height:20px;border-radius:50%;background:#fff;box-shadow:0 2px 6px rgba(0,0,0,.4);cursor:pointer}
+input[type=range]::-webkit-slider-runnable-track{height:4px;border-radius:2px}
+
+/* 比例 */
+.ratios{display:grid;grid-template-columns:repeat(3,1fr);gap:8px}
+.ritem{padding:10px;text-align:center;border-radius:10px;background:var(--card);border:1px solid var(--line);font-size:12px;cursor:pointer;transition:.15s;color:var(--txt2)}
+.ritem:active{transform:scale(.95)}
+.ritem.on{background:linear-gradient(135deg,var(--p1),var(--p2));color:#fff;border-color:transparent;font-weight:600}
+
+/* 底部按钮 */
+.bottom{display:flex;gap:10px;padding:10px 16px 12px;background:var(--panel);border-top:1px solid var(--line);flex-shrink:0}
+.bbtn{flex:1;padding:11px;border-radius:12px;border:1px solid var(--line);background:var(--card);color:var(--txt);font-size:13px;font-weight:600;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:5px;transition:.15s}
+.bbtn:active{transform:scale(.96)}
+.bbtn.primary{background:linear-gradient(135deg,var(--p1),var(--p2));border:none;color:#fff}
+
+/* toast */
+.toast{position:fixed;bottom:100px;left:50%;transform:translateX(-50%) translateY(20px);background:rgba(0,0,0,.85);color:#fff;padding:10px 22px;border-radius:20px;font-size:13px;z-index:999;opacity:0;transition:.3s;pointer-events:none;white-space:nowrap}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+
+/* 美颜强度弹层 */
+.beauty-pop{display:none;position:absolute;top:56px;left:12px;right:12px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:14px;z-index:25;box-shadow:0 8px 24px rgba(0,0,0,.4)}
+.beauty-pop.show{display:block}
+.beauty-pop .bp-title{font-size:13px;font-weight:600;margin-bottom:10px;display:flex;justify-content:space-between;align-items:center}
+.beauty-pop .bp-title span{font-size:11px;color:var(--txt2);font-weight:400}
+.beauty-pop .bp-close{background:none;border:none;color:var(--txt2);font-size:18px;cursor:pointer;padding:0 4px}
+
+input[type=file]{display:none}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <!-- 顶栏 -->
+  <div class="top">
+    <button class="tbtn" onclick="resetAll()" title="重置">↺</button>
+    <h1>轻颜修图</h1>
+    <button class="tbtn done" onclick="saveImage()">✓ 保存</button>
+  </div>
+
+  <!-- 画布区 -->
+  <div class="stage" id="stage">
+    <div class="stage-inner" id="stageInner">
+      <div class="placeholder" id="ph">
+        <div class="icon">📸</div>
+        <p>点击下方按钮<br>选择照片开始修图</p>
+      </div>
+      <canvas id="cv" style="display:none"></canvas>
+    </div>
+    <!-- 裁剪层 -->
+    <div class="crop-layer" id="cropLayer">
+      <div class="crop-box" id="cropBox">
+        <div class="crop-grid"><div class="v1"></div><div class="v2"></div><div class="h1"></div><div class="h2"></div></div>
+        <div class="ch tl" data-h="tl"></div><div class="ch tr" data-h="tr"></div>
+        <div class="ch bl" data-h="bl"></div><div class="ch br" data-h="br"></div>
+      </div>
+    </div>
+    <!-- 美颜弹层 -->
+    <div class="beauty-pop" id="beautyPop">
+      <div class="bp-title">✨ 美颜强度 <span>磨皮+美白</span><button class="bp-close" onclick="toggleBeautyPop(false)">✕</button></div>
+      <div class="adj-item">
+        <div class="adj-head"><span>磨皮强度</span><span class="val" id="vSmooth">50%</span></div>
+        <input type="range" id="rSmooth" min="0" max="100" value="50" oninput="onBeautyChange()">
+      </div>
+      <div class="adj-item">
+        <div class="adj-head"><span>美白强度</span><span class="val" id="vWhite">30%</span></div>
+        <input type="range" id="rWhite" min="0" max="100" value="30" oninput="onBeautyChange()">
+      </div>
+      <div class="adj-item" style="margin-bottom:0">
+        <div class="adj-head"><span>肤色提亮</span><span class="val" id="vGlow">20%</span></div>
+        <input type="range" id="rGlow" min="0" max="100" value="20" oninput="onBeautyChange()">
+      </div>
+    </div>
+    <!-- 加载 -->
+    <div class="loading" id="loading"><div class="spinner"></div><span id="loadTxt">处理中…</span></div>
+  </div>
+
+  <!-- 面板 -->
+  <div class="panel">
+    <div class="tabs">
+      <div class="tab active" data-t="beauty"><span class="ti">✨</span>美颜</div>
+      <div class="tab" data-t="filter"><span class="ti">🎨</span>滤镜</div>
+      <div class="tab" data-t="adjust"><span class="ti">☀️</span>调节</div>
+      <div class="tab" data-t="transform"><span class="ti">🔄</span>变换</div>
+      <div class="tab" data-t="crop"><span class="ti">✂️</span>裁剪</div>
+    </div>
+
+    <!-- 美颜 -->
+    <div class="tc active" id="tc-beauty">
+      <div class="action-row">
+        <button class="action-btn primary" onclick="oneTapBeauty()"><span class="ai">✨</span>一键美颜</button>
+        <button class="action-btn" onclick="toggleBeautyPop(true)"><span class="ai">🎚️</span>精细调节</button>
+      </div>
+      <div style="font-size:11px;color:var(--txt2);line-height:1.7;padding:0 2px">
+        💡 一键美颜会自动磨皮、美白、提亮肤色，适合人像照片。点击「精细调节」可自定义各项强度。
+      </div>
+    </div>
+
+    <!-- 滤镜 -->
+    <div class="tc" id="tc-filter">
+      <div class="fcat-bar" id="fcatBar"></div>
+      <div class="filters" id="fltGrid"></div>
+      <div class="fstrength" id="fStrength" style="display:none">
+        <div class="fs-head"><span>滤镜强度</span><span id="fStrengthVal">100%</span></div>
+        <input type="range" id="rFltStr" min="0" max="100" value="100">
+      </div>
+    </div>
+
+    <!-- 调节 -->
+    <div class="tc" id="tc-adjust">
+      <div id="adjList"></div>
+    </div>
+
+    <!-- 变换 -->
+    <div class="tc" id="tc-transform">
+      <div class="action-row">
+        <button class="action-btn" onclick="rotate(-90)"><span class="ai">↰</span>左转</button>
+        <button class="action-btn" onclick="rotate(90)"><span class="ai">↱</span>右转</button>
+      </div>
+      <div class="action-row">
+        <button class="action-btn" onclick="flip('h')"><span class="ai">⬌</span>水平翻转</button>
+        <button class="action-btn" onclick="flip('v')"><span class="ai">⬍</span>垂直翻转</button>
+      </div>
+    </div>
+
+    <!-- 裁剪 -->
+    <div class="tc" id="tc-crop">
+      <div style="font-size:12px;color:var(--txt2);margin-bottom:10px">选择裁剪比例</div>
+      <div class="ratios" id="ratioList"></div>
+      <button class="bbtn primary" style="width:100%;margin-top:12px" onclick="applyCrop()">✂️ 确认裁剪</button>
+    </div>
+  </div>
+
+  <!-- 底部 -->
+  <div class="bottom">
+    <button class="bbtn primary" onclick="document.getElementById('fi').click()">📷 拍照 / 相册</button>
+    <button class="bbtn" onclick="undo()">↩ 撤销</button>
+  </div>
+  <input type="file" id="fi" accept="image/*" capture="environment">
+  <input type="file" id="fa" accept="image/*">
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+/* ═══════════ 状态 ═══════════ */
+let srcImg = new Image(), hasImg = false;
+let cv = document.getElementById('cv'), ctx = cv.getContext('2d');
+let history = [], histIdx = -1;
+let curFilter = 'none', curFltCat = 'none', fltStr = 100, adj = {brightness:0,contrast:0,saturation:0,temperature:0,sharpness:0};
+let rot = 0, flipH = 1, flipV = 1;
+let cropMode = false, cropRatio = 0, cropBox = {x:0,y:0,w:0,h:0};
+let beauty = {smooth:0, white:0, glow:0}; // 美颜参数（保存时应用）
+
+/* ── 专业滤镜库 ──
+   css : 实时预览用（Canvas/CSS filter）
+   px  : 保存时像素级处理参数（更真实）
+     brightness 亮度倍数 / contrast 对比 / saturation 饱和
+     temperature 色温(+暖-冷) / tint 色调(+粉-绿)
+     fade 褪色(提黑场) / sepia 复古 / grain 颗粒
+     vignette 暗角 / clarity 清晰度 / hueshift 色相偏移(度)
+     rgbR/G/B 通道增益 / curve 曲线gamma / color 单色染色[rgb,a]     */
+const FILTER_CATS=[
+  {n:'原图',v:'none'},
+  {n:'质感',v:'texture'},
+  {n:'风景',v:'scenery'},
+  {n:'人像',v:'portrait'},
+  {n:'胶片',v:'film'},
+  {n:'黑白',v:'mono'},
+  {n:'复古',v:'retro'},
+  {n:'氛围',v:'mood'},
+];
+const FILTERS=[
+  /* ── 原图 ── */
+  {n:'原图',v:'none',cat:'none',css:'',px:{}},
+  /* ── 质感 ── */
+  {n:'清晰',v:'clarity',cat:'texture',css:'contrast(1.15) saturate(1.05)',px:{contrast:1.12,clarity:.4,saturation:1.05}},
+  {n:'锐化',v:'sharp',cat:'texture',css:'contrast(1.2) saturate(1.1)',px:{contrast:1.18,clarity:.7,saturation:1.08}},
+  {n:'浓郁',v:'rich',cat:'texture',css:'saturate(1.4) contrast(1.15)',px:{saturation:1.38,contrast:1.14}},
+  {n:'柔光',v:'soft',cat:'texture',css:'brightness(1.05) contrast(.92) blur(.3px)',px:{brightness:1.05,contrast:.92,fade:.08}},
+  {n:'奶油',v:'creamy',cat:'texture',css:'brightness(1.08) contrast(.9) saturate(.95)',px:{brightness:1.08,contrast:.9,saturation:.95,fade:.12,temperature:.05}},
+  /* ── 风景 ── */
+  {n:'翠绿',v:'green',cat:'scenery',css:'saturate(1.25) hue-rotate(-8deg) brightness(1.03)',px:{saturation:1.22,contrast:1.05,temperature:-.03,clarity:.2,hueshift:-8}},
+  {n:'湛蓝',v:'blue',cat:'scenery',css:'saturate(1.3) hue-rotate(8deg) contrast(1.05)',px:{saturation:1.25,contrast:1.05,temperature:-.08,hueshift:10,clarity:.2}},
+  {n:'暖阳',v:'warm',cat:'scenery',css:'sepia(25%) saturate(1.3) brightness(1.05)',px:{temperature:.18,saturation:1.2,brightness:1.04,contrast:1.05}},
+  {n:'日落',v:'sunset',cat:'scenery',css:'sepia(35%) saturate(1.4) hue-rotate(-12deg) contrast(1.1)',px:{temperature:.28,saturation:1.3,contrast:1.1,hueshift:-10,vignette:.2}},
+  {n:'清新',v:'fresh',cat:'scenery',css:'brightness(1.08) saturate(1.15) contrast(.95)',px:{brightness:1.07,saturation:1.12,contrast:.96,temperature:-.03}},
+  {n:'森林',v:'forest',cat:'scenery',css:'saturate(1.2) hue-rotate(-15deg) brightness(.98) contrast(1.1)',px:{saturation:1.18,hueshift:-16,contrast:1.08,brightness:.98,temperature:-.05,clarity:.25}},
+  /* ── 人像 ── */
+  {n:'日系',v:'japan',cat:'portrait',css:'brightness(1.12) contrast(.9) saturate(1.1) hue-rotate(-5deg)',px:{brightness:1.1,contrast:.9,saturation:1.05,fade:.1,temperature:.04,hueshift:-4}},
+  {n:'白皙',v:'white',cat:'portrait',css:'brightness(1.12) contrast(.92) saturate(.95)',px:{brightness:1.12,contrast:.92,saturation:.92,fade:.1,temperature:.03}},
+  {n:'蜜桃',v:'peach',cat:'portrait',css:'sepia(15%) saturate(1.2) brightness(1.06) hue-rotate(-8deg)',px:{temperature:.12,saturation:1.15,brightness:1.05,tint:.05,hueshift:-6,contrast:1.02}},
+  {n:'冷白',v:'coolwhite',cat:'portrait',css:'brightness(1.08) contrast(1.02) saturate(.9) hue-rotate(-8deg)',px:{brightness:1.08,temperature:-.1,saturation:.9,contrast:1.02}},
+  {n:'港风',v:'hk',cat:'portrait',css:'sepia(20%) contrast(1.15) saturate(.9) brightness(.98)',px:{temperature:.1,contrast:1.15,saturation:.92,fade:.05,vignette:.15,clarity:.2}},
+  {n:'ins',v:'ins',cat:'portrait',css:'brightness(1.1) contrast(.95) saturate(1.1) sepia(8%)',px:{brightness:1.08,contrast:.95,saturation:1.08,temperature:.08,fade:.08}},
+  /* ── 胶片 ── */
+  {n:'胶片',v:'film',cat:'film',css:'sepia(20%) contrast(1.2) saturate(.9) brightness(.95)',px:{sepia:.2,contrast:1.18,saturation:.9,brightness:.96,fade:.06,grain:.12,vignette:.15}},
+  {n:'柯达',v:'kodak',cat:'film',css:'sepia(28%) saturate(1.15) contrast(1.1) brightness(1.02)',px:{temperature:.15,saturation:1.12,contrast:1.1,sepia:.15,grain:.08,vignette:.12}},
+  {n:'富士',v:'fuji',cat:'film',css:'saturate(1.2) contrast(1.05) hue-rotate(-6deg) brightness(1.02)',px:{saturation:1.18,contrast:1.05,hueshift:-6,temperature:-.04,grain:.06,vignette:.1}},
+  {n:'复古胶片',v:'retrofilm',cat:'film',css:'sepia(35%) contrast(1.25) saturate(.85) brightness(.92)',px:{sepia:.3,contrast:1.22,saturation:.85,brightness:.93,fade:.1,grain:.15,vignette:.22}},
+  {n:'褪色',v:'fade',cat:'film',css:'contrast(.82) saturate(.8) brightness(1.08)',px:{contrast:.82,saturation:.8,brightness:1.07,fade:.22}},
+  /* ── 黑白 ── */
+  {n:'黑白',v:'bw',cat:'mono',css:'grayscale(100%) contrast(1.1)',px:{mono:1,contrast:1.12,clarity:.2}},
+  {n:'高反差',v:'bwcontrast',cat:'mono',css:'grayscale(100%) contrast(1.4)',px:{mono:1,contrast:1.4,clarity:.3}},
+  {n:'低调灰',v:'bwsoft',cat:'mono',css:'grayscale(100%) contrast(.9) brightness(1.05)',px:{mono:1,contrast:.92,brightness:1.05,fade:.12}},
+  {n:'银盐',v:'bwsilver',cat:'mono',css:'grayscale(100%) contrast(1.2) brightness(.98)',px:{mono:1,contrast:1.2,grain:.14,vignette:.18,brightness:.98}},
+  /* ── 复古 ── */
+  {n:'复古',v:'retro',cat:'retro',css:'sepia(40%) contrast(1.15) saturate(.85)',px:{sepia:.38,contrast:1.14,saturation:.86,temperature:.08}},
+  {n:'怀旧',v:'nostalgia',cat:'retro',css:'sepia(45%) saturate(.9) contrast(1.05) brightness(1.02)',px:{sepia:.4,saturation:.9,contrast:1.05,fade:.14,temperature:.1,vignette:.15}},
+  {n:'棕褐',v:'sepia',cat:'retro',css:'sepia(60%) contrast(1.1)',px:{sepia:.58,contrast:1.1,temperature:.12}},
+  {n:'老照片',v:'oldphoto',cat:'retro',css:'sepia(50%) contrast(.95) brightness(1.05) saturate(.7)',px:{sepia:.45,contrast:.95,brightness:1.05,saturation:.72,fade:.2,grain:.18,vignette:.25}},
+  /* ── 氛围 ── */
+  {n:'赛博',v:'cyber',cat:'mood',css:'hue-rotate(30deg) saturate(1.5) contrast(1.2)',px:{hueshift:30,saturation:1.45,contrast:1.2,temperature:-.05,clarity:.2}},
+  {n:'冷调',v:'cool',cat:'mood',css:'hue-rotate(-15deg) saturate(1.1) brightness(1.02)',px:{temperature:-.14,saturation:1.08,brightness:1.02,hueshift:-8}},
+  {n:'暗调',v:'dark',cat:'mood',css:'brightness(.9) contrast(1.2) saturate(.95)',px:{brightness:.9,contrast:1.2,saturation:.95,vignette:.3}},
+  {n:'梦核',v:'dream',cat:'mood',css:'brightness(1.1) saturate(1.3) hue-rotate(15deg) contrast(.95)',px:{brightness:1.08,saturation:1.25,hueshift:14,contrast:.95,fade:.14,temperature:.05}},
+  {n:'冷艳',v:'coolrich',cat:'mood',css:'saturate(1.35) contrast(1.15) hue-rotate(-10deg)',px:{saturation:1.3,contrast:1.14,temperature:-.1,hueshift:-8,clarity:.2}},
+];
+const ADJ = [
+  {k:'brightness',n:'亮度',min:-100,max:100,d:0,u:'%'},
+  {k:'contrast',n:'对比度',min:-100,max:100,d:0,u:'%'},
+  {k:'saturation',n:'饱和度',min:-100,max:100,d:0,u:'%'},
+  {k:'temperature',n:'色温',min:-100,max:100,d:0,u:''},
+  {k:'sharpness',n:'锐化',min:0,max:100,d:0,u:'%'},
+];
+const RATIOS=[{n:'自由',v:0},{n:'1:1',v:1},{n:'4:3',v:4/3},{n:'3:4',v:3/4},{n:'16:9',v:16/9},{n:'9:16',v:9/16}];
+
+/* ═══════════ 初始化 ═══════════ */
+function init(){
+  buildFilters();buildAdj();buildRatios();bindTabs();bindFile();
+  // 固定相册按钮
+  document.querySelector('.bbtn:not(.primary)').onclick=()=>document.getElementById('fa').click();
+  document.getElementById('fa').onclick=e=>e.target.setAttribute('capture','');
+}
+function buildFilters(){
+  // 分类栏
+  const cb=document.getElementById('fcatBar');cb.innerHTML='';
+  FILTER_CATS.forEach(c=>{
+    const el=document.createElement('div');el.className='fcat'+(c.v===curFltCat?' on':'');el.textContent=c.n;
+    el.onclick=()=>{curFltCat=c.v;document.querySelectorAll('.fcat').forEach(x=>x.classList.toggle('on',x.textContent===c.n));renderFilterGrid();};
+    cb.appendChild(el);
+  });
+  renderFilterGrid();
+  // 强度滑块
+  const rs=document.getElementById('rFltStr');
+  if(rs)rs.oninput=()=>{fltStr=+rs.value;document.getElementById('fStrengthVal').textContent=fltStr+'%';applyPreview();};
+}
+function renderFilterGrid(){
+  const g=document.getElementById('fltGrid');g.innerHTML='';
+  const list=FILTERS.filter(f=>f.cat===curFltCat);
+  list.forEach(f=>{
+    const d=document.createElement('div');d.className='fitem'+(f.v===curFilter?' on':'');d.dataset.v=f.v;
+    d.innerHTML=`<div class="fprev"><canvas width="80" height="80"></canvas></div><div class="fname">${f.n}</div>`;
+    d.onclick=()=>{curFilter=f.v;document.querySelectorAll('.fitem').forEach(x=>x.classList.toggle('on',x.dataset.v===f.v));
+      document.getElementById('fStrength').style.display=(f.v==='none')?'none':'block';applyPreview();};
+    g.appendChild(d);
+  });
+  updateThumbs();
+}
+function updateThumbs(){
+  document.querySelectorAll('.fprev canvas').forEach(c=>{
+    const x=c.getContext('2d');x.clearRect(0,0,80,80);
+    if(hasImg){
+      const s=Math.min(srcImg.width,srcImg.height),sx=(srcImg.width-s)/2,sy=(srcImg.height-s)/2;
+      x.drawImage(srcImg,sx,sy,s,s,0,0,80,80);
+      // 缩略图应用对应滤镜（像素级，轻量）
+      const fv=c.closest('.fitem').dataset.v;
+      const f=FILTERS.find(z=>z.v===fv);
+      if(f&&f.px&&fv!=='none'){
+        try{const id=x.getImageData(0,0,80,80);applyFilterPx(id,f.px,1);x.putImageData(id,0,0);}catch(e){}
+      }
+    }else{x.fillStyle='#2a2a3a';x.fillRect(0,0,80,80);}
+  });
+}
+function buildAdj(){
+  const l=document.getElementById('adjList');
+  ADJ.forEach(a=>{
+    l.innerHTML+=`<div class="adj-item"><div class="adj-head"><span>${a.n}</span><span class="val" id="v_${a.k}">${a.d>0?'+':''}${a.d}${a.u}</span></div>
+    <input type="range" id="r_${a.k}" min="${a.min}" max="${a.max}" value="${a.d}" oninput="onAdj('${a.k}','${a.u}')"></div>`;
+  });
+}
+function buildRatios(){
+  const l=document.getElementById('ratioList');
+  RATIOS.forEach((r,i)=>{
+    const d=document.createElement('div');d.className='ritem'+(i===0?' on':'');d.textContent=r.n;
+    d.onclick=()=>{cropRatio=r.v;document.querySelectorAll('.ritem').forEach(x=>x.classList.remove('on'));d.classList.add('on');initCropBox();};
+    l.appendChild(d);
+  });
+}
+function bindTabs(){
+  document.querySelectorAll('.tab').forEach(t=>{
+    t.onclick=()=>{
+      document.querySelectorAll('.tab').forEach(x=>x.classList.remove('active'));
+      document.querySelectorAll('.tc').forEach(x=>x.classList.remove('active'));
+      t.classList.add('active');document.getElementById('tc-'+t.dataset.t).classList.add('active');
+      if(t.dataset.t==='crop')enterCrop();else exitCrop();
+      if(t.dataset.t==='filter')updateThumbs();
+    };
+  });
+}
+function bindFile(){
+  document.getElementById('fi').onchange=e=>{const f=e.target.files[0];if(f)loadImg(f);e.target.value='';};
+}
+function loadImg(file){
+  const r=new FileReader();
+  r.onload=ev=>{const im=new Image();im.onload=()=>{srcImg=im;hasImg=true;rot=0;flipH=flipV=1;curFilter='none';adj={brightness:0,contrast:0,saturation:0,temperature:0,sharpness:0};beauty={smooth:0,white:0,glow:0};
+    history=[];histIdx=-1;document.getElementById('ph').style.display='none';cv.style.display='block';
+    document.querySelectorAll('.fitem').forEach((x,i)=>x.classList.toggle('on',i===0));
+    ADJ.forEach(a=>{document.getElementById('r_'+a.k).value=a.d;document.getElementById('v_'+a.k).textContent=(a.d>0?'+':'')+a.d+a.u;});
+    document.getElementById('rSmooth').value=50;document.getElementById('rWhite').value=30;document.getElementById('rGlow').value=20;
+    updateThumbs();fitCanvas();pushHist();toast('照片已加载');};im.src=ev.target.result;};
+  r.readAsDataURL(file);
+}
+function fitCanvas(){
+  const st=document.getElementById('stage'),p=16;
+  const aw=st.clientWidth-p*2,ah=st.clientHeight-p*2;
+  let w=srcImg.width,h=srcImg.height;
+  if((rot%180)===90){const t=w;w=h;h=t;}
+  const sc=Math.min(aw/w,ah/h,1);cv.style.width=(w*sc)+'px';cv.style.height=(h*sc)+'px';
+  applyPreview();
+}
+
+/* ═══════════ 预览 ═══════════ */
+// 将 CSS filter 字符串中各函数强度按 amt(0~1) 缩放（向中性值插值）
+function scaleCss(css,amt){
+  if(!css||amt>=1)return css;
+  if(amt<=0)return '';
+  return css.replace(/(grayscale|sepia|invert|opacity)\(([\d.]+)%\)/g,(m,n,v)=>`${n}(${(v*amt).toFixed(1)}%)`)
+            .replace(/(hue-rotate)\(([-\d.]+)deg\)/g,(m,n,v)=>`${n}(${(v*amt).toFixed(1)}deg)`)
+            .replace(/(saturate|contrast|brightness)\(([\d.]+)\)/g,(m,n,v)=>{const nv=1+(v-1)*amt;return `${n}(${nv.toFixed(3)})`;})
+            .replace(/blur\(([\d.]+)px\)/g,(m,v)=>`blur(${(v*amt).toFixed(2)}px)`);
+}
+function cssFilter(){
+  const f=FILTERS.find(x=>x.v===curFilter);
+  // 滤镜按强度缩放：把 css 中各函数强度向 none 插值
+  let s=f?scaleCss(f.css,fltStr/100):'';
+  if(adj.brightness)s+=` brightness(${1+adj.brightness/100})`;
+  if(adj.contrast)s+=` contrast(${1+adj.contrast/100})`;
+  if(adj.saturation)s+=` saturate(${1+adj.saturation/100})`;
+  if(adj.temperature)s+=` ${adj.temperature>0?`sepia(${adj.temperature/200}) hue-rotate(-${adj.temperature/4}deg)`:`hue-rotate(${-adj.temperature/4}deg) saturate(${1-adj.temperature/300})`}`;
+  if(adj.sharpness)s+=` contrast(${1+adj.sharpness/300})`;
+  return s.trim()||'none';
+}
+function applyPreview(){
+  if(!hasImg)return;
+  const max=2048;let w=srcImg.width,h=srcImg.height;
+  if(Math.max(w,h)>max){const s=max/Math.max(w,h);w=Math.round(w*s);h=Math.round(h*s);}
+  cv.width=w;cv.height=h;ctx.clearRect(0,0,w,h);ctx.save();
+  ctx.translate(w/2,h/2);ctx.scale(flipH,flipV);ctx.rotate(rot*Math.PI/180);
+  let dw=w,dh=h;if((rot%180)===90){dw=h;dh=w;}
+  ctx.drawImage(srcImg,-dw/2,-dh/2,dw,dh);ctx.restore();
+  cv.style.filter=cssFilter();
+}
+
+/* ═══════════ 调节 ═══════════ */
+function onAdj(k,u){
+  adj[k]=+document.getElementById('r_'+k).value;
+  document.getElementById('v_'+k).textContent=(adj[k]>0?'+':'')+adj[k]+u;
+  applyPreview();
+}
+
+/* ═══════════ 变换 ═══════════ */
+function rotate(d){rot=(rot+d)%360;fitCanvas();pushHist();}
+function flip(t){if(t==='h')flipH*=-1;else flipV*=-1;applyPreview();pushHist();}
+
+/* ═══════════ 美颜 ═══════════ */
+function toggleBeautyPop(show){
+  const p=document.getElementById('beautyPop');
+  if(show){document.getElementById('rSmooth').value=beauty.smooth||50;
+    document.getElementById('rWhite').value=beauty.white||30;
+    document.getElementById('rGlow').value=beauty.glow||20;
+    onBeautyChange();p.classList.add('show');}
+  else p.classList.remove('show');
+}
+function onBeautyChange(){
+  beauty.smooth=+document.getElementById('rSmooth').value;
+  beauty.white=+document.getElementById('rWhite').value;
+  beauty.glow=+document.getElementById('rGlow').value;
+  document.getElementById('vSmooth').textContent=beauty.smooth+'%';
+  document.getElementById('vWhite').textContent=beauty.white+'%';
+  document.getElementById('vGlow').textContent=beauty.glow+'%';
+  // 实时预览：用CSS近似
+  let f=cssFilter();
+  if(beauty.white>0)f+=` brightness(${1+beauty.white/300})`;
+  if(beauty.glow>0)f+=` saturate(${1+beauty.glow/250})`;
+  cv.style.filter=f.trim();
+}
+function oneTapBeauty(){
+  if(!hasImg){toast('请先选择照片');return;}
+  beauty={smooth:55,white:35,glow:25};
+  document.getElementById('rSmooth').value=55;
+  document.getElementById('rWhite').value=35;
+  document.getElementById('rGlow').value=25;
+  onBeautyChange();
+  toast('✨ 一键美颜已应用，保存后生效');
+  pushHist();
+}
+
+/* ═══════════ 裁剪 ═══════════ */
+function enterCrop(){
+  if(!hasImg){toast('请先选择照片');return;}
+  cropMode=true;document.getElementById('cropLayer').classList.add('show');initCropBox();bindCropMove();
+}
+function exitCrop(){cropMode=false;document.getElementById('cropLayer').classList.remove('show');}
+function initCropBox(){
+  if(!cropMode)return;
+  const st=document.getElementById('stage'),r=st.getBoundingClientRect();
+  const cw=cv.clientWidth,ch=cv.clientHeight;
+  const cx=(r.width-cw)/2,cy=(r.height-ch)/2;
+  let bw=cw,bh=ch;
+  if(cropRatio>0){if(bw/bh>cropRatio)bw=bh*cropRatio;else bh=bw/cropRatio;}
+  cropBox={x:cx+(cw-bw)/2,y:cy+(ch-bh)/2,w:bw,h:bh};upCropBox();
+}
+function upCropBox(){
+  const b=document.getElementById('cropBox');
+  b.style.left=cropBox.x+'px';b.style.top=cropBox.y+'px';b.style.width=cropBox.w+'px';b.style.height=cropBox.h+'px';
+}
+let cDrag=null;
+function bindCropMove(){
+  const b=document.getElementById('cropBox'),layer=document.getElementById('cropLayer');
+  b.onpointerdown=e=>{if(e.target.classList.contains('ch'))return;cDrag={m:'move',x:e.clientX,y:e.clientY,...cropBox};e.preventDefault();};
+  document.querySelectorAll('.ch').forEach(h=>{
+    h.onpointerdown=e=>{cDrag={m:h.dataset.h,x:e.clientX,y:e.clientY,...cropBox};e.preventDefault();e.stopPropagation();};
+  });
+  layer.onpointermove=e=>{
+    if(!cDrag)return;const dx=e.clientX-cDrag.x,dy=e.clientY-cDrag.y;
+    const st=document.getElementById('stage').getBoundingClientRect();
+    const cw=cv.clientWidth,ch=cv.clientHeight,cx=(st.width-cw)/2,cy=(st.height-ch)/2;
+    let{x,y,w,h}=cDrag;
+    if(cDrag.m==='move'){x=cDrag.x+dx;y=cDrag.y+dy;x=Math.max(cx,Math.min(x,cx+cw-w));y=Math.max(cy,Math.min(y,cy+ch-h));}
+    else{
+      if(cDrag.m.includes('l')){x=cDrag.x+dx;w=cDrag.w-dx;}if(cDrag.m.includes('r'))w=cDrag.w+dx;
+      if(cDrag.m.includes('t')){y=cDrag.y+dy;h=cDrag.h-dy;}if(cDrag.m.includes('b'))h=cDrag.h+dy;
+      if(cropRatio>0){if(w/h>cropRatio)h=w/cropRatio;else w=h*cropRatio;}
+      if(w<40)w=40;if(h<40)h=40;
+    }
+    cropBox={x,y,w,h};upCropBox();
+  };
+  layer.onpointerup=layer.onpointercancel=()=>cDrag=null;
+}
+function applyCrop(){
+  if(!cropMode||!hasImg)return;
+  const sc=cv.width/cv.clientWidth;
+  const sx=Math.round((cropBox.x-(document.getElementById('stage').getBoundingClientRect().width-cv.clientWidth)/2)*sc);
+  const sy=Math.round((cropBox.y-(document.getElementById('stage').getBoundingClientRect().height-cv.clientHeight)/2)*sc);
+  const sw=Math.round(cropBox.w*sc),sh=Math.round(cropBox.h*sc);
+  const nc=document.createElement('canvas');nc.width=sw;nc.height=sh;
+  const nx=nc.getContext('2d');nx.drawImage(cv,Math.max(0,sx),Math.max(0,sy),Math.min(sw,cv.width),Math.min(sh,cv.height),0,0,sw,sh);
+  srcImg=new Image();srcImg.onload=()=>{fitCanvas();pushHist();exitCrop();toast('已裁剪');};srcImg.src=nc.toDataURL('image/png');
+}
+
+/* ═══════════ 像素级滤镜（核心） ═══════════ */
+// 将 hex/分量转亮度用的系数
+function applyAdjustPx(id,adj){
+  const d=id.data;
+  const br=1+(adj.brightness||0)/100;
+  const co=1+(adj.contrast||0)/100;
+  const sa=1+(adj.saturation||0)/100;
+  const te=(adj.temperature||0)/100;   // -1~1
+  const sh=(adj.sharpness||0)/100;
+  if(br===1&&co===1&&sa===1&&te===0&&sh===0)return;
+  for(let i=0;i<d.length;i+=4){
+    let R=d[i],G=d[i+1],B=d[i+2];
+    // 亮度
+    R*=br;G*=br;B*=br;
+    // 对比度（围绕128）
+    R=(R-128)*co+128;G=(G-128)*co+128;B=(B-128)*co+128;
+    // 色温：暖→加红减蓝，冷→减红加蓝
+    if(te>0){R+=te*40; B-=te*30;}else if(te<0){R+=te*30; B-=te*40;}
+    // 饱和度
+    const lum=0.299*R+0.587*G+0.114*B;
+    R=lum+(R-lum)*sa;G=lum+(G-lum)*sa;B=lum+(B-lum)*sa;
+    d[i]=R;d[i+1]=G;d[i+2]=B;
+  }
+  // 锐化（轻量 USM）
+  if(sh>0){
+    const src=new Uint8ClampedArray(d),w=id.width,h=id.height,amt=sh*0.5;
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+      const i=(y*w+x)*4;
+      for(let c=0;c<3;c++){
+        const ctr=src[i+c];
+        const blur=(src[i-4+c]+src[i+4+c]+src[i-w*4+c]+src[i+w*4+c])/4;
+        d[i+c]=ctr+(ctr-blur)*amt;
+      }
+    }
+  }
+}
+// 专业滤镜像素处理：px参数 × 强度amt(0~1)
+function applyFilterPx(id,px,amt){
+  if(amt<=0)return;
+  const d=id.data,w=id.width,h=id.height;
+  const g=(k,def)=>(px[k]!==undefined?px[k]:def);
+  const brightness=g('brightness',1),contrast=g('contrast',1),saturation=g('saturation',1);
+  const temperature=g('temperature',0),tint=g('tint',0),hueshift=g('hueshift',0);
+  const fade=g('fade',0),sepiaA=g('sepia',0),mono=g('mono',0),clarity=g('clarity',0);
+  const grain=g('grain',0),vignette=g('vignette',0),curveG=g('curve',1);
+  const rgbR=g('rgbR',1),rgbG=g('rgbG',1),rgbB=g('rgbB',1);
+  let colTint=px.color?px.color:[0,0,0,0];
+  // 强度插值到中性
+  const A=amt;
+  const mB=1+(brightness-1)*A, mC=1+(contrast-1)*A, mS=1+(saturation-1)*A;
+  const mTemp=temperature*A, mTint=tint*A, mHue=hueshift*A;
+  const mFade=fade*A, mSepia=sepiaA*A, mMono=mono*A, mClarity=clarity*A;
+  const mGrain=grain*A, mVig=vignette*A;
+  const mCurve=1+(curveG-1)*A;
+  const mR=1+(rgbR-1)*A,mG=1+(rgbG-1)*A,mBc=1+(rgbB-1)*A;
+  const mColA=(colTint[3]||0)*A;
+  // 色相偏移矩阵（绕亮度轴旋转 mHue 度）
+  const rad=mHue*Math.PI/180,cosH=Math.cos(rad),sinH=Math.sin(rad);
+  const useHue=Math.abs(mHue)>0.5;
+  for(let i=0;i<d.length;i+=4){
+    let R=d[i],G=d[i+1],B=d[i+2];
+    // 亮度
+    R*=mB;G*=mB;B*=mB;
+    // 对比度
+    R=(R-128)*mC+128;G=(G-128)*mC+128;B=(B-128)*mC+128;
+    // 通道增益
+    R*=mR;G*=mG;B*=mBc;
+    // 色温 / 色调
+    if(mTemp>0){R+=mTemp*45;B-=mTemp*35;}else if(mTemp<0){R+=mTemp*35;B-=mTemp*45;}
+    if(mTint>0){G-=mTint*25;}else if(mTint<0){B+=mTint*25;}
+    // 色相旋转
+    if(useHue){
+      const nr=R*cosH+G*(-sinH);
+      const ng=R*sinH+G*cosH;
+      // 仅对RG通道做近似旋转，保留B
+      R=nr;G=ng;
+    }
+    // 饱和度
+    const lum=0.299*R+0.587*G+0.114*B;
+    R=lum+(R-lum)*mS;G=lum+(G-lum)*mS;B=lum+(B-lum)*mS;
+    // 复古 sepia
+    if(mSepia>0){
+      const sr=R*0.393+G*0.769+B*0.189;
+      const sg=R*0.349+G*0.686+B*0.168;
+      const sb=R*0.272+G*0.534+B*0.131;
+      R=R+(sr-R)*mSepia;G=G+(sg-G)*mSepia;B=B+(sb-B)*mSepia;
+    }
+    // 黑白
+    if(mMono>0){
+      const gy=0.299*R+0.587*G+0.114*B;
+      R=R+(gy-R)*mMono;G=G+(gy-G)*mMono;B=B+(gy-B)*mMono;
+    }
+    // 褪色：抬黑场（暗部向灰靠）
+    if(mFade>0){
+      R=R+(255-R)*0+mFade*60;G=G+mFade*60;B=B+mFade*60;
+      R=R>mFade*60?R:mFade*60;
+    }
+    // 曲线 gamma
+    if(mCurve!==1){R=255*Math.pow(R/255,1/mCurve);G=255*Math.pow(G/255,1/mCurve);B=255*Math.pow(B/255,1/mCurve);}
+    // 单色染色
+    if(mColA>0){R=R+(colTint[0]-R)*mColA;G=G+(colTint[1]-G)*mColA;B=B+(colTint[2]-B)*mColA;}
+    d[i]=R;d[i+1]=G;d[i+2]=B;
+  }
+  // 清晰度（局部对比，简化为轻量锐化）
+  if(mClarity>0){
+    const src=new Uint8ClampedArray(d),amt=mClarity*0.4;
+    for(let y=1;y<h-1;y++)for(let x=1;x<w-1;x++){
+      const i=(y*w+x)*4;
+      for(let c=0;c<3;c++){
+        const ctr=src[i+c],blur=(src[i-4+c]+src[i+4+c]+src[i-w*4+c]+src[i+w*4+c])/4;
+        d[i+c]=ctr+(ctr-blur)*amt;
+      }
+    }
+  }
+  // 颗粒
+  if(mGrain>0){
+    const amt=mGrain*40;
+    for(let i=0;i<d.length;i+=4){
+      const n=(Math.random()-0.5)*amt;
+      d[i]+=n;d[i+1]+=n;d[i+2]+=n;
+    }
+  }
+  // 暗角
+  if(mVig>0){
+    const cx=w/2,cy=h/2,maxD=Math.sqrt(cx*cx+cy*cy),amt=mVig*0.9;
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      const dist=Math.sqrt((x-cx)*(x-cx)+(y-cy)*(y-cy))/maxD;
+      const v=1-amt*Math.max(0,dist-0.4)/0.6;
+      const i=(y*w+x)*4;d[i]*=v;d[i+1]*=v;d[i+2]*=v;
+    }
+  }
+}
+
+/* ═══════════ 美颜算法（核心） ═══════════ */
+function applyBeauty(imageData,smooth,white,glow){
+  const d=imageData.data,w=imageData.width,h=imageData.height;
+  if(smooth<=0&&white<=0&&glow<=0)return imageData;
+
+  // ── 磨皮：双边近似（高斯模糊 + 边缘保留混合） ──
+  if(smooth>0){
+    const src=new Uint8ClampedArray(d);
+    const r=Math.max(2,Math.round(smooth/100*8)); // 模糊半径 2~8
+    const blur=new Uint8ClampedArray(d.length);
+    // 水平+垂直分离高斯近似
+    const tmp=new Float32Array(w*h*3);
+    const sig=r*0.6,ks=Math.ceil(r*2);
+    // 水平
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      let sr=0,sg=0,sb=0,sw=0;
+      for(let k=-ks;k<=ks;k++){const nx=x+k;if(nx<0||nx>=w)continue;
+        const wt=Math.exp(-(k*k)/(2*sig*sig));const i=(y*w+nx)*4;
+        sr+=src[i]*wt;sg+=src[i+1]*wt;sb+=src[i+2]*wt;sw+=wt;}
+      const o=(y*w+x)*3;tmp[o]=sr/sw;tmp[o+1]=sg/sw;tmp[o+2]=sb/sw;
+    }
+    // 垂直
+    for(let y=0;y<h;y++)for(let x=0;x<w;x++){
+      let sr=0,sg=0,sb=0,sw=0;
+      for(let k=-ks;k<=ks;k++){const ny=y+k;if(ny<0||ny>=h)continue;
+        const wt=Math.exp(-(k*k)/(2*sig*sig));const o=(ny*w+x)*3;
+        sr+=tmp[o]*wt;sg+=tmp[o+1]*wt;sb+=tmp[o+2]*wt;sw+=wt;}
+      const i=(y*w+x)*4;blur[i]=sr/sw;blur[i+1]=sg/sw;blur[i+2]=sb/sw;blur[i+3]=d[i+3];
+    }
+    // 边缘保留混合：差异小→用模糊（平滑），差异大→保留原图（保边缘）
+    const amt=smooth/100*0.85;
+    for(let i=0;i<d.length;i+=4){
+      const diff=Math.abs(d[i]-blur[i])+Math.abs(d[i+1]-blur[i+1])+Math.abs(d[i+2]-blur[i+2]);
+      const edgeF=Math.min(1,diff/60); // 0=平坦区域,1=边缘
+      const blend=amt*(1-edgeF);
+      d[i]=d[i]*(1-blend)+blur[i]*blend;
+      d[i+1]=d[i+1]*(1-blend)+blur[i+1]*blend;
+      d[i+2]=d[i+2]*(1-blend)+blur[i+2]*blend;
+    }
+  }
+
+  // ── 美白 + 肤色提亮 ──
+  if(white>0||glow>0){
+    const wa=white/100,gla=glow/100;
+    for(let i=0;i<d.length;i+=4){
+      let R=d[i],G=d[i+1],B=d[i+2];
+      // 肤色检测：R>G>B 且 R-B 较大
+      const isSkin=(R>90&&G>40&&B>20&&R>=G&&G>=B&&(R-B)>15&&(R-G)<80);
+      if(white>0){
+        const wAmt=isSkin?wa*0.4:wa*0.15;
+        R=R+(255-R)*wAmt*0.7;
+        G=G+(255-G)*wAmt*0.6;
+        B=B+(255-B)*wAmt*0.5;
+      }
+      if(glow>0&&isSkin){
+        // 提亮+轻微降红（去黄气）
+        R=Math.min(255,R+gla*12);
+        G=Math.min(255,G+gla*10);
+        B=Math.min(255,B+gla*8);
+        // 降低红色饱和度一点
+        R=R* (1-gla*0.05);
+      }
+      d[i]=R;d[i+1]=G;d[i+2]=B;
+    }
+  }
+  return imageData;
+}
+
+/* ═══════════ 保存 ═══════════ */
+function saveImage(){
+  if(!hasImg){toast('请先选择照片');return;}
+  showLoading('正在渲染美颜…');
+  setTimeout(()=>{
+    try{
+      const max=4096;let w=srcImg.width,h=srcImg.height;
+      if(Math.max(w,h)>max){const s=max/Math.max(w,h);w=Math.round(w*s);h=Math.round(h*s);}
+      const oc=document.createElement('canvas');oc.width=w;oc.height=h;
+      const ox=oc.getContext('2d');
+      ox.save();ox.translate(w/2,h/2);ox.scale(flipH,flipV);ox.rotate(rot*Math.PI/180);
+      let dw=w,dh=h;if((rot%180)===90){dw=h;dh=w;}
+      ox.drawImage(srcImg,-dw/2,-dh/2,dw,dh);ox.restore();
+      // 像素级：滤镜 + 调节（比CSS更真实、导出无损）
+      let id=ox.getImageData(0,0,w,h);
+      const f=FILTERS.find(x=>x.v===curFilter);
+      if(f&&f.v!=='none'&&f.px)applyFilterPx(id,f.px,fltStr/100);
+      applyAdjustPx(id,adj);
+      ox.putImageData(id,0,0);
+      // 美颜像素处理
+      if(beauty.smooth>0||beauty.white>0||beauty.glow>0){
+        id=ox.getImageData(0,0,w,h);
+        applyBeauty(id,beauty.smooth,beauty.white,beauty.glow);
+        ox.putImageData(id,0,0);
+      }
+      hideLoading();
+      const a=document.createElement('a');a.download='轻颜修图_'+Date.now()+'.png';
+      a.href=oc.toDataURL('image/png');a.click();
+      toast('✅ 已保存到相册');
+    }catch(e){hideLoading();toast('保存失败');console.error(e);}
+  },50);
+}
+
+/* ═══════════ 历史 ═══════════ */
+function pushHist(){if(!hasImg)return;const d=cv.toDataURL('image/png');history=history.slice(0,histIdx+1);history.push(d);histIdx=history.length-1;if(history>25)history.shift();}
+function undo(){if(histIdx>0){histIdx--;const im=new Image();im.onload=()=>{srcImg=im;fitCanvas();};im.src=history[histIdx];toast('已撤销');}else toast('没有可撤销的操作');}
+function resetAll(){if(!hasImg)return;curFilter='none';curFltCat='none';fltStr=100;adj={brightness:0,contrast:0,saturation:0,temperature:0,sharpness:0};beauty={smooth:0,white:0,glow:0};rot=0;flipH=flipV=1;
+  document.querySelectorAll('.fcat').forEach((x,i)=>x.classList.toggle('on',i===0));
+  renderFilterGrid();
+  const rs=document.getElementById('rFltStr');if(rs)rs.value=100;
+  const fsv=document.getElementById('fStrengthVal');if(fsv)fsv.textContent='100%';
+  const fsEl=document.getElementById('fStrength');if(fsEl)fsEl.style.display='none';
+  ADJ.forEach(a=>{document.getElementById('r_'+a.k).value=a.d;document.getElementById('v_'+a.k).textContent=(a.d>0?'+':'')+a.d+a.u;});
+  document.getElementById('rSmooth').value=50;document.getElementById('rWhite').value=30;document.getElementById('rGlow').value=20;
+  applyPreview();toast('已重置');}
+
+/* ═══════════ 工具 ═══════════ */
+function showLoading(t){document.getElementById('loadTxt').textContent=t||'处理中…';document.getElementById('loading').classList.add('show');}
+function hideLoading(){document.getElementById('loading').classList.remove('show');}
+let tt;
+function toast(m){const el=document.getElementById('toast');el.textContent=m;el.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>el.classList.remove('show'),2200);}
+
+/* ═══════════ 缩放 ═══════════ */
+let pinch=null;
+document.getElementById('stage').addEventListener('touchstart',e=>{
+  if(e.touches.length===2)pinch={d:Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY),s:+cv.style.zoom||1};
+},{passive:true});
+document.getElementById('stage').addEventListener('touchmove',e=>{
+  if(pinch&&e.touches.length===2){e.preventDefault();const d=Math.hypot(e.touches[0].clientX-e.touches[1].clientX,e.touches[0].clientY-e.touches[1].clientY);cv.style.zoom=Math.max(.3,Math.min(3,pinch.s*d/pinch.d));}
+},{passive:false});
+document.getElementById('stage').addEventListener('touchend',()=>pinch=null);
+
+init();
+</script>
+</body>
+</html>

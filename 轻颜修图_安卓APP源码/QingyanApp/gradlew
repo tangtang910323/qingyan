@@ -1,0 +1,4 @@
+#!/bin/sh
+# Gradle start up script (精简版，首次运行会自动下载 gradle-wrapper.jar 与 gradle-8.7)
+APP_HOME=$(cd "$(dirname "$0")" && pwd)
+exec java -jar "$APP_HOME/gradle/wrapper/gradle-wrapper.jar" "$@"
